@@ -1,0 +1,71 @@
+/* Sylvanian is drawn inside the camera, including its gesture-selectable packs. */
+.sy-overlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:1; }
+.sy-overlay[hidden],.sy-controls[hidden],.sy-stage-ui[hidden],.sy-stage-ui [hidden] { display:none !important; }
+.sy-toggle .th img { object-fit:contain; }
+.app:has(.sy-camera) .side { display:none; }
+.app:has(.sy-camera) .main { padding:0; }
+.scr.cam.sy-camera { inset:0; border-radius:0; background:#f2f2f2; color:#333; }
+.sy-camera .cam-top { position:relative; flex-shrink:0; height:40px; padding:3px 14px; border-bottom:1px solid #d4d4d4; background:linear-gradient(#fff,#eee); }
+.sy-camera .cam-top::after { content:'Lingcam · Sylvanian Families'; position:absolute; left:50%; transform:translateX(-50%); font:600 14px 'DM Sans',sans-serif; white-space:nowrap; pointer-events:none; }
+.sy-camera .cam-top .ibtn { z-index:1; width:32px; height:32px; color:#555; background:transparent; }
+.sy-camera .slots { visibility:hidden; }
+.sy-camera .cam-body { padding:0; gap:0; min-height:0; }
+.sy-camera .vf-wrap { min-width:0; }
+.sy-camera .vf { border-radius:0; }
+.sy-camera .live { display:none; }
+.sy-camera #ftag { display:none; }
+.sy-camera #pose { top:auto !important; bottom:12px; font-size:11px; z-index:2; }
+.sy-camera .vf .count { z-index:5; }
+.sy-camera .vf .msg { inset:25% 16% auto; z-index:3; border-radius:20px; padding:16px; background:rgba(25,22,24,.82); font-size:13px; }
+.sy-camera .vf .msg > svg { display:none; }
+.sy-camera .vf .msg .btn { font-size:12px; padding:8px 12px; }
+.sy-stage-ui { position:absolute; inset:0; z-index:2; pointer-events:none; }
+.sy-instruction { position:absolute; top:2%; left:50%; transform:translateX(-50%); max-width:88%; width:max-content; background:#fffffff2; color:#333; border-radius:10px; padding:9px 15px; font-size:13px; text-align:center; box-shadow:0 2px 9px #0002; line-height:1.35; }
+.sy-scene-choices { position:absolute; inset:0; }
+.sy-scene-pack { position:absolute; display:block; pointer-events:auto; border:0; border-radius:8px; background:transparent; padding:0; cursor:pointer; touch-action:manipulation; }
+.sy-scene-pack:focus-visible { outline:3px solid #ffe4a3; }
+.sy-scene-nav { pointer-events:auto; position:absolute; top:39%; border:0; color:white; background:transparent; display:flex; flex-direction:column; align-items:center; gap:9px; padding:0; cursor:pointer; }
+.sy-scene-prev { left:3%; } .sy-scene-next { right:3%; }
+.sy-scene-nav > span { display:grid; place-items:center; width:clamp(34px,5.7vw,66px); height:clamp(34px,5.7vw,66px); border-radius:50%; background:#fffffff2; color:#444; font:48px/1 sans-serif; box-shadow:0 2px 5px #0002; }
+.sy-scene-nav small { font-size:14px; font-weight:700; text-shadow:0 1px 4px #000; }
+.sy-scene-dots { position:absolute; bottom:1.6%; left:50%; transform:translateX(-50%); display:flex; gap:10px; pointer-events:auto; align-items:center; }
+.sy-scene-dots button { width:9px; height:9px; min-width:9px; border:0; border-radius:10px; background:#ffffff65; padding:0; box-shadow:0 0 0 6px transparent; }
+.sy-scene-dots button[aria-pressed="true"] { width:23px; background:#fff; }
+.sy-scene-brand { position:absolute; bottom:1.7%; right:2%; color:#fff; font-family:var(--head); font-weight:700; font-size:18px; opacity:.8; }
+.sy-gesture-pack { position:absolute; pointer-events:auto; transform:translate(-50%,-50%); border:0; background:transparent; touch-action:none; padding:0; cursor:grab; }
+.sy-gesture-pack:active { cursor:grabbing; }
+.sy-controls { flex-shrink:0; padding:8px 12px 4px; width:100%; background:linear-gradient(#f7f7f7,#eee); border-top:1px solid #d4d4d4; }
+.sy-actions { display:flex; align-items:center; justify-content:center; gap:7px; overflow-x:auto; scrollbar-width:none; }
+.sy-pill { display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; min-height:34px; border:1px solid #ccc; border-radius:8px; padding:7px 12px; color:#333; background:linear-gradient(#fff,#e9e9e9); font:600 13px 'DM Sans',sans-serif; box-shadow:0 1px 2px #0001; }
+.sy-pill:disabled { opacity:.5; cursor:wait; }
+.sy-pill[aria-pressed="true"] { background:#e0e0e0; box-shadow:inset 0 1px 3px #0002; }
+.sy-camera > .fl-row { display:none; }
+.sy-camera.sy-show-looks > .fl-row { display:flex; padding-top:8px; background:#333; }
+.sy-camera .cam-ctl { flex-shrink:0; justify-content:center; gap:48px; padding:7px 14px 10px; background:#eee; }
+.sy-camera .cam-ctl .ibtn { width:38px; height:38px; color:#666; background:transparent; }
+.sy-camera .shutter { width:58px; height:58px; border:4px solid #fff; background:#fa4e44; box-shadow:0 0 0 1px #bbb,0 2px 4px #0002; }
+.sy-camera .shutter.busy { background:#c9322a; }
+@media(max-width:600px) { .sy-camera .cam-top::after { font-size:12px; } .sy-instruction { padding:7px 9px; font-size:11px; } .sy-scene-nav > span { font-size:32px; } .sy-scene-nav small { font-size:10px; } .sy-scene-brand { font-size:13px; } .sy-pill { font-size:11px; padding:7px 9px; } .sy-actions { justify-content:flex-start; } .sy-camera .cam-ctl { padding-top:4px; padding-bottom:6px; } .sy-camera .vf .msg { inset:24% 12% auto; padding:10px; } }
+.sy-dialog { background:#fffdf7; color:#3d2433; border:0; border-radius:25px; padding:0; width:min(640px,calc(100vw - 28px)); max-height:85dvh; box-shadow:0 20px 80px #0005; }
+.sy-dialog::backdrop { background:#261820a8; backdrop-filter:blur(4px); }
+.sy-dialog-head { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:18px 20px; position:sticky; top:0; background:#fff3c4; z-index:1; }
+.sy-dialog-head h2 { font-size:22px; margin:0; }
+.sy-dialog-head button { border:0; border-radius:50%; width:36px; height:36px; background:#fff9; color:#3d2433; cursor:pointer; }
+.sy-dialog-content { padding:0 18px 18px; }
+.sy-intro { font-size:13px; line-height:1.6; color:#7a5466; }
+.sy-pack-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; }
+.sy-pack { min-width:0; display:flex; flex-direction:column; align-items:center; padding:12px 7px; border:2px solid transparent; border-radius:18px; background:#faedf1; color:#3d2433; font:inherit; cursor:pointer; }
+.sy-pack[aria-pressed="true"] { border-color:#c93a6e; background:#ffe2eb; }
+.sy-pack img { height:112px; width:100%; object-fit:contain; margin-bottom:9px; }
+.sy-pack span { font-weight:700; font-size:12px; text-align:center; }
+.sy-pack small { color:#7a5466; margin-top:5px; font-size:10px; }
+.sy-credit { margin:18px 0 0; font-size:11px; text-align:center; color:#7a5466; }
+.sy-dialog label { display:block; margin:22px 0; font-size:14px; font-weight:700; }
+.sy-dialog output { float:right; color:#c93a6e; }
+.sy-dialog input[type="range"] { display:block; width:100%; margin-top:14px; accent-color:#c93a6e; }
+@media(max-width:480px) { .sy-pack-grid { grid-template-columns:repeat(3,minmax(0,1fr)); } .sy-pack img { height:90px; } .sy-controls { padding-left:10px; padding-right:10px; } .sy-status { font-size:10px; } }
+@media(max-height:700px) { .cam-ctl { padding-top:5px; padding-bottom:9px; } .cam-ctl .shutter { width:65px; height:65px; } .cam .fl .th { width:44px; height:44px; } }
+.cam-body .vf-wrap { min-width:0; }
+
+
+.sy-controls [hidden] { display:none !important; }
