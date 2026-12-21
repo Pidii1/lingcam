@@ -2,9 +2,10 @@
 import { C, CUTS, cutById, geom, FRAMES, frameById, FRAME_CATS, SWATCHES, FILTERS, filterById, STICKER_CATS, STICKERS, FONTS, fontById, INKS } from './data.js';
 import { loadImg, stickerImg, readyStickers, readyPics, fontsReady, filtered, drawBase, drawInk, drawItem, itemBox, renderStrip, renderPost, renderPrint, makeGif, toBlob, dateText } from './render.js';
 import { Strips, Settings, MyStickers } from './store.js';
+import { SylvanianFilter } from './sylvanian.js';
 import * as N from './native.js';
 
-export const VERSION = '1.2.1';
+export const VERSION = '1.3.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -27,6 +28,7 @@ const P = {
   settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>', filter: '<circle cx="9" cy="10" r="5"/><circle cx="15" cy="10" r="5"/><circle cx="12" cy="15" r="5"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>', plus: '<path d="M12 5v14M5 12h14"/>',
 };
+P.gift = '<rect x="4" y="9" width="16" height="11" rx="1.5"/><path d="M3 9h18M12 9v11M12 9c-2-4-6-4-6-1.5S10 9 12 9zM12 9c2-4 6-4 6-1.5S14 9 12 9z"/>';
 const ic = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 
 // ---------------- sample photos for previews ----------------
@@ -41,6 +43,7 @@ async function loadMine() {
 const sampleFor = (n, off = 0) => { const src = mineImgs.length ? mineImgs : sampleImgs; return Array.from({ length: n }, (_, i) => src[(i + off) % src.length] || null); };
 
 // ---------------- state ----------------
+let sylvanian = null;
 const S = { stack: [], p: null, mode: 'camera', retake: null, stream: null, facing: 'user', tok: 0, busy: false, sheet: null, update: null };
 function newProject() { return { id: uid(), created: Date.now(), cut: 'classic', frame: 'strawberry', frameColor: null, filter: 'none', photos: [], items: [], strokes: [], showName: true, showDate: true, rounded: false, caption: '', fave: false }; }
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -138,7 +141,7 @@ function back() {
   if (S.stack.length <= 1) return false;
   leave(); S.stack.pop(); show(S.stack[S.stack.length - 1]); return true;
 }
-function leave() { S.tok++; S.busy = false; S.waitTap = null; stopCamera(); if (S.gifAnim) { cancelAnimationFrame(S.gifAnim); S.gifAnim = null; } if (E.cleanup) E.cleanup(); }
+function leave() { sylvanian?.dispose(); sylvanian = null; S.tok++; S.busy = false; S.waitTap = null; stopCamera(); if (S.gifAnim) { cancelAnimationFrame(S.gifAnim); S.gifAnim = null; } if (E.cleanup) E.cleanup(); }
 
 function openSheet(html, cls = 'sheet') {
   closeSheet(true);
@@ -233,19 +236,24 @@ SCREENS.camera = () => {
   const n = cut.cells.length;
   main.innerHTML = `<section class="scr cam">
   <div class="cam-top"><button class="ibtn" data-back aria-label="Back">${ic('back')}</button><div class="slots" id="slots" aria-hidden="true">${cut.cells.map(() => '<i></i>').join('')}</div><button class="ibtn" id="bset" aria-label="Booth settings">${ic('settings')}</button></div>
-  <div class="cam-body"><div class="vf-wrap" id="vfw"><div class="vf" id="vf"><video id="vid" playsinline muted autoplay></video><div class="tag" style="left:12px" id="pose"></div><div class="tag" style="right:12px" id="ftag">${esc(filterById(p.filter).name)}</div><div class="count" id="count" aria-live="assertive"></div></div></div>
+  <div class="cam-body"><div class="vf-wrap" id="vfw"><div class="vf" id="vf"><video id="vid" playsinline muted autoplay></video><canvas id="sy-overlay" class="sy-overlay" hidden aria-hidden="true"></canvas><div class="tag" style="left:12px" id="pose"></div><div class="tag" style="right:12px" id="ftag">${esc(filterById(p.filter).name)}</div><div class="count" id="count" aria-live="assertive"></div></div></div>
   <div class="live"><small>Live strip</small><div id="live"></div><small style="font-weight:400;opacity:.8">Space bar = snap</small></div></div>
-  <div class="fl-row" role="group" aria-label="Filters">${FILTERS.map((f, i) => `<button class="fl" data-f="${f.id}" aria-pressed="${p.filter === f.id}"><span class="th"><img alt="" src="${SAMPLES[0]}" style="filter:${f.css}"></span>${esc(f.name)}</button>`).join('')}</div>
+  <div class="sy-controls" id="sy-controls" hidden></div>
+  <div class="fl-row" role="group" aria-label="Filters"><button class="fl sy-toggle" id="sy-toggle" aria-pressed="false"><span class="th"><img alt="" src="img/sylvanian/fairy-pack.webp"></span>Sylvanian</button>${FILTERS.map((f, i) => `<button class="fl" data-f="${f.id}" aria-pressed="${p.filter === f.id}"><span class="th"><img alt="" src="${SAMPLES[0]}" style="filter:${f.css}"></span>${esc(f.name)}</button>`).join('')}</div>
   <div class="cam-ctl"><button class="ibtn" id="tmr" aria-label="Countdown">${ic('timer')}<span id="tmrv">${set.countdown}s</span></button><button class="shutter" id="shut" aria-label="Take photos"></button><button class="ibtn" id="flipb" aria-label="Switch camera">${ic('flip')}</button></div>
   </section>`;
   const vid = $('#vid');
   const fit = () => { const w = $('#vfw'); if (!w) return; const W = w.clientWidth, H = w.clientHeight; let vw = W, vh = W / cut.aspect; if (vh > H) { vh = H; vw = H * cut.aspect; } $('#vf').style.width = vw + 'px'; $('#vf').style.height = vh + 'px'; };
-  fit(); window.addEventListener('resize', fit); E.cleanup = () => { window.removeEventListener('resize', fit); E.cleanup = null; };
-  const applyLook = () => { const s = Settings.get(); vid.style.filter = filterById(p.filter).css; vid.classList.toggle('mirror', s.mirror && S.facing === 'user'); };
+  fit(); window.addEventListener('resize', fit);
+  const viewResize = new ResizeObserver(fit); viewResize.observe($('#vfw'));
+  E.cleanup = () => { viewResize.disconnect(); window.removeEventListener('resize', fit); E.cleanup = null; };
+  sylvanian = new SylvanianFilter({ video: vid, canvas: $('#sy-overlay'), controls: $('#sy-controls'), toggle: $('#sy-toggle'), config: p.sylvanian, aspect: cut.aspect, mirror: () => Settings.get().mirror && S.facing === 'user', onChange: config => { p.sylvanian = config; requestAnimationFrame(fit); }, notify: toast, saveVideo: (blob, name) => N.isAndroidApp() ? N.shareFile(blob, name, 'My Lingcam clip') : N.saveFile(blob, name) });
+  sylvanian.isBusy = () => S.busy;
+  const applyLook = () => { const s = Settings.get(); vid.style.filter = filterById(p.filter).css; $('#sy-overlay').style.filter = filterById(p.filter).css; vid.classList.toggle('mirror', s.mirror && S.facing === 'user'); };
   applyLook(); updateSlots(); drawLive();
-  $$('.fl').forEach((b) => (b.onclick = () => { p.filter = b.dataset.f; $$('.fl').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); $('#ftag').textContent = filterById(p.filter).name; applyLook(); drawLive(); }));
+  $$('.fl[data-f]').forEach((b) => (b.onclick = () => { p.filter = b.dataset.f; $$('.fl[data-f]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); $('#ftag').textContent = filterById(p.filter).name; applyLook(); drawLive(); }));
   $('#tmr').onclick = () => { const v = { 3: 5, 5: 10, 10: 3 }[Settings.get().countdown] || 3; Settings.set({ countdown: v }); $('#tmrv').textContent = v + 's'; toast(`Countdown: ${v} seconds`, 1400); };
-  $('#flipb').onclick = () => { if (S.busy) return; S.facing = S.facing === 'user' ? 'environment' : 'user'; startCamera().then(applyLook); };
+  $('#flipb').onclick = () => { if (S.busy || sylvanian?.recording) return; sylvanian?.resetTracking(); S.facing = S.facing === 'user' ? 'environment' : 'user'; startCamera().then(applyLook); };
   $('#bset').onclick = () => boothSettings(applyLook);
   $('#shut').onclick = shoot;
   startCamera().then(applyLook);
@@ -283,7 +291,7 @@ function camError(text) {
   m.querySelector('[data-r]').onclick = () => startCamera();
   m.querySelector('[data-u]').onclick = async () => { S.mode = 'upload'; if (await uploadInto(S.retake)) { S.retake = null; go('review', { replace: true }); } };
 }
-function stopCamera() { if (S.stream) { S.stream.getTracks().forEach((t) => t.stop()); S.stream = null; } }
+function stopCamera() { sylvanian?.resetTracking(); if (S.stream) { S.stream.getTracks().forEach((t) => t.stop()); S.stream = null; } }
 function capture() {
   const v = $('#vid'); if (!v || !v.videoWidth) return null;
   const a = cutById(S.p.cut).aspect, vw = v.videoWidth, vh = v.videoHeight;
@@ -291,11 +299,16 @@ function capture() {
   const sc = Math.min(1, 1400 / Math.max(sw, sh));
   const cv = document.createElement('canvas'); cv.width = Math.round(sw * sc); cv.height = Math.round(sh * sc);
   const x = cv.getContext('2d');
+  x.save();
   if (Settings.get().mirror && S.facing === 'user') { x.translate(cv.width, 0); x.scale(-1, 1); }
   x.drawImage(v, (vw - sw) / 2, (vh - sh) / 2, sw, sh, 0, 0, cv.width, cv.height);
+  x.restore();
+  sylvanian?.draw(x, cv.width, cv.height);
   return cv.toDataURL('image/jpeg', 0.9);
 }
 async function shoot() {
+  if (sylvanian?.recording) { toast('Stop the clip before taking photos.'); return; }
+  if (sylvanian?.config.enabled && sylvanian.isChoosing) { toast('Choose a pack in the camera first.'); return; }
   if (S.waitTap) { const f = S.waitTap; S.waitTap = null; f(); return; }
   if (S.busy) return;
   if (!S.stream) { toast('The camera is not on yet'); return; }
@@ -928,7 +941,7 @@ function start() {
   });
   document.addEventListener('visibilitychange', () => {
     if (S.stack[S.stack.length - 1] !== 'camera') return;
-    if (document.hidden) { S.tok++; S.busy = false; S.waitTap = null; stopCamera(); }
+    if (document.hidden) { sylvanian?.dispose(); sylvanian = null; if (E.cleanup) E.cleanup(); S.tok++; S.busy = false; S.waitTap = null; stopCamera(); }
     else { show('camera'); }
   });
   N.onBack(() => back());
