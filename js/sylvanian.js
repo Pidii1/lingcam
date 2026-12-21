@@ -31,6 +31,7 @@ export class SylvanianFilter {
       <button type="button" class="sy-pill" data-sy="record" aria-label="Record a 10 second clip">● Clip</button>
       <button type="button" class="sy-pill" data-sy="adjust" aria-label="Adjust Sylvanian filter">Adjust</button>
       <button type="button" class="sy-pill" data-sy="looks">Looks</button>
+      <button type="button" class="sy-pill" data-sy="retry" hidden>Retry hand tracking</button>
       <button type="button" class="sy-pill" data-sy="off">Off</button>
     </div><p class="sy-status sr" data-sy="status" role="status" aria-live="polite"></p>`;
     this.el = key => this.controls.querySelector(`[data-sy="${key}"]`);
@@ -63,6 +64,7 @@ export class SylvanianFilter {
     this.el('open').onclick = () => this.state === 'error' ? this.loadPack() : this.state === 'bag' ? this.openBag() : this.chooseMode();
     this.el('adjust').onclick = () => this.adjust();
     this.el('looks').onclick = () => { this.controls.closest('.cam')?.classList.toggle('sy-show-looks'); this.changed(); };
+    this.el('retry').onclick = () => this.startTracking();
     this.el('off').onclick = () => this.setEnabled(false);
     this.el('record').onclick = () => this.recording ? this.stopRecording() : this.record();
     this.setEnabled(this.config.enabled);
@@ -168,46 +170,44 @@ export class SylvanianFilter {
     this.scene('.sy-gesture-pack').hidden=true;this.el('open').hidden=true;
     this.status(this.boxPack?'Opening your surprise…':'A little surprise inside…');
   }
-  startTracking() {
-    this.trackingFailed = false;
+  async startTracking() {
+    this.stopTracking();
+    const session = this.trackingSession;
+    this.trackingFailed = false; this.el('retry').hidden = true; this.hint();
     try {
-      const worker = new Worker(new URL('./sylvanian-tracker.js', import.meta.url));
-      this.worker = worker; this.trackingReady = false;
-      this.trackTimeout = setTimeout(() => this.trackingError(worker), 35000);
-      worker.onerror = () => this.trackingError(worker);
-      worker.onmessage = ({ data }) => {
-        if (this.disposed || this.worker !== worker) return;
-        if (data.type === 'ready') { clearTimeout(this.trackTimeout); this.trackingReady = true; this.hint(); }
-        if (data.type === 'error') this.trackingError(worker);
-        if (data.type === 'result') {
-          this.frameBusy = false;
-          if (data.face) { this.landmarks = data.face; this.lastFace = performance.now(); }
-          this.updateFace();
-          this.gesture(data.hands || [], data.time);
-        }
-      };
-      worker.postMessage({ type: 'init' });
-    } catch { this.trackingFailed = true; this.hint(); }
-  }
-  trackingError(worker) {
-    if (this.worker !== worker) return;
-    this.stopTracking(); this.trackingFailed = true;
-    this.hint();
+      const { createTracker } = await import('./tracking-runtime.js');
+      const tracker = await createTracker();
+      if (this.disposed || session !== this.trackingSession) { tracker.close(); return; }
+      this.tracker = tracker; this.trackingReady = true; this.trackErrors = 0; this.hint();
+    } catch (error) {
+      if (session !== this.trackingSession || this.disposed) return;
+      console.warn('Lingcam tracking could not start', error);
+      this.trackingFailed = true; this.el('retry').hidden = false; this.hint();
+    }
   }
   stopTracking() {
-    clearTimeout(this.trackTimeout); this.worker?.terminate(); this.worker = null;
+    this.trackingSession = (this.trackingSession || 0) + 1;
+    this.tracker?.close(); this.tracker = null;
     this.trackingReady = false; this.frameBusy = false; this.lastInfer = 0; this.lastVideoTime = -1;
   }
   async sendFrame(now) {
-    if (!this.trackingReady || this.frameBusy || !this.video.videoWidth || this.video.paused || now - this.lastInfer < 100 || this.lastVideoTime === this.video.currentTime) return;
+    if (!this.trackingReady || this.frameBusy || this.video.readyState < 2 || !this.video.videoWidth || this.video.paused || now - this.lastInfer < 120 || this.lastVideoTime === this.video.currentTime) return;
     this.frameBusy = true; this.lastInfer = now; this.lastVideoTime = this.video.currentTime;
-    const worker = this.worker;
+    const tracker = this.tracker, epoch = this.cameraEpoch;
     try {
-      const scale = Math.min(1, 640 / this.video.videoWidth);
-      const bitmap = await createImageBitmap(this.video, { resizeWidth: Math.round(this.video.videoWidth * scale), resizeHeight: Math.round(this.video.videoHeight * scale) });
-      if (this.disposed || worker !== this.worker) { bitmap.close(); return; }
-      worker.postMessage({ type: 'frame', bitmap, time: now, hands: ['choosing','bag','selecting','revealing','revealed'].includes(this.state) }, [bitmap]);
-    } catch { if (worker === this.worker) this.trackingError(worker); }
+      const data = await tracker.detect(this.video, ['choosing','bag','selecting','revealing','revealed'].includes(this.state));
+      if (!data || this.disposed || tracker !== this.tracker || epoch !== this.cameraEpoch) return;
+      this.trackErrors = 0;
+      if (data.face) { this.landmarks = data.face; this.lastFace = performance.now(); }
+      this.updateFace(); this.gesture(data.hands, performance.now());
+    } catch (error) {
+      if (tracker !== this.tracker || epoch !== this.cameraEpoch) return;
+      // A camera switch can briefly invalidate a frame; retry before disabling tracking.
+      if (++this.trackErrors >= 3) {
+        console.warn('Lingcam tracking interrupted', error);
+        this.stopTracking(); this.trackingFailed = true; this.el('retry').hidden = false; this.hint();
+      }
+    } finally { if (tracker === this.tracker) this.frameBusy = false; }
   }
   point(p) { return viewPoint(p, this.video.videoWidth || 640, this.video.videoHeight || 480, this.aspect, this.mirror()); }
   updateFace() {
@@ -422,7 +422,8 @@ export class SylvanianFilter {
     if (this.recorder?.state === 'recording') { this.el('record').disabled = true; this.recorder.stop(); }
     else this.recordStream?.getTracks().forEach(t => t.stop());
   }
-  resetTracking() { this.landmarks = null; this.lastFace = 0; this.pinches = []; this.cursor = null; this.lastHand = 0; this.dwell.reset(); this.lastVideoTime = -1; }
+  resetTracking() {
+    this.tracker?.reset(); this.cameraEpoch = (this.cameraEpoch || 0) + 1; this.landmarks = null; this.lastFace = 0; this.pinches = []; this.cursor = null; this.lastHand = 0; this.dwell.reset(); this.lastVideoTime = -1; }
   dispose() {
     this.disposed = true; this.token++; cancelAnimationFrame(this.raf); this.stopTracking(); this.stopRecording(true);
     this.dialogEl?.close(); this.dialogEl?.remove(); this.stage.remove();

@@ -1,11 +1,11 @@
 {
-  "version": "1.3.1",
+  "version": "1.3.2",
   "notes": [
-    "Sylvanian Families: 27 collections with 189 character images.",
-    "Select a pack inside the camera, hold it with your palm, then tear the bag or lift the box lid.",
-    "Updated opening animations match the approved preview.",
-    "Save photo strips or record a 10-second clip."
+    "Fixed camera startup, permission responses and camera switching.",
+    "Hand and face tracking run locally without requiring WebGL.",
+    "Added hand-tracking retry and recovery after interrupted frames.",
+    "Includes all Sylvanian collections and the approved opening animations."
   ],
-  "android": "Lingcam-1_3_1.apk",
+  "android": "Lingcam-1_3_2.apk",
   "windows": "https://github.com/Pidii1/lingcam/releases/latest/download/Lingcam-Setup.msi"
 }

@@ -1,3 +1,4 @@
+import { CameraSession } from './camera-session.js';
 // Lingcam: the photo booth app
 import { C, CUTS, cutById, geom, FRAMES, frameById, FRAME_CATS, SWATCHES, FILTERS, filterById, STICKER_CATS, STICKERS, FONTS, fontById, INKS } from './data.js';
 import { loadImg, stickerImg, readyStickers, readyPics, fontsReady, filtered, drawBase, drawInk, drawItem, itemBox, renderStrip, renderPost, renderPrint, makeGif, toBlob, dateText } from './render.js';
@@ -5,7 +6,9 @@ import { Strips, Settings, MyStickers } from './store.js';
 import { SylvanianFilter } from './sylvanian.js';
 import * as N from './native.js';
 
-export const VERSION = '1.3.1';
+export const VERSION = '1.3.2';
+const cameraSession = new CameraSession(navigator.mediaDevices);
+let cameraRequest = 0, cameraSuspended = false;
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -272,13 +275,14 @@ async function startCamera() {
   stopCamera();
   const vf = $('#vf'); if (!vf) return;
   $$('.msg', vf).forEach((m) => m.remove());
-  const tok = S.tok;
+  const tok = S.tok, request = ++cameraRequest;
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return camError('This browser cannot open the camera. Try Chrome, or pick photos from your gallery instead.');
   try {
-    const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: S.facing, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
-    if (tok !== S.tok || !$('#vid')) { st.getTracks().forEach((t) => t.stop()); return; }
-    S.stream = st; const v = $('#vid'); v.srcObject = st; await v.play().catch(() => {});
+    const st = await cameraSession.start($('#vid'), S.facing);
+    if (!st || request !== cameraRequest || tok !== S.tok) return;
+    S.stream = st;
   } catch (e) {
+    if (request !== cameraRequest || tok !== S.tok) return;
     const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
     camError(denied ? 'Lingcam needs your camera to take photos. Allow camera access, then try again.' : e && e.name === 'NotFoundError' ? 'No camera was found on this device.' : 'The camera could not start. Close other apps that use the camera, then try again.');
   }
@@ -291,7 +295,7 @@ function camError(text) {
   m.querySelector('[data-r]').onclick = () => startCamera();
   m.querySelector('[data-u]').onclick = async () => { S.mode = 'upload'; if (await uploadInto(S.retake)) { S.retake = null; go('review', { replace: true }); } };
 }
-function stopCamera() { sylvanian?.resetTracking(); if (S.stream) { S.stream.getTracks().forEach((t) => t.stop()); S.stream = null; } }
+function stopCamera() { cameraRequest++; cameraSession.stop(); sylvanian?.resetTracking(); S.stream = null; }
 function capture() {
   const v = $('#vid'); if (!v || !v.videoWidth) return null;
   const a = cutById(S.p.cut).aspect, vw = v.videoWidth, vh = v.videoHeight;
@@ -941,8 +945,8 @@ function start() {
   });
   document.addEventListener('visibilitychange', () => {
     if (S.stack[S.stack.length - 1] !== 'camera') return;
-    if (document.hidden) { sylvanian?.dispose(); sylvanian = null; if (E.cleanup) E.cleanup(); S.tok++; S.busy = false; S.waitTap = null; stopCamera(); }
-    else { show('camera'); }
+    if (document.hidden && !cameraSession.pending && S.stream) { cameraSuspended = true; sylvanian?.dispose(); sylvanian = null; if (E.cleanup) E.cleanup(); S.tok++; S.busy = false; S.waitTap = null; stopCamera(); }
+    else if (!document.hidden && cameraSuspended) { cameraSuspended = false; show('camera'); }
   });
   N.onBack(() => back());
   if (!N.isApp()) { history.pushState({ lc: 1 }, ''); window.addEventListener('popstate', () => { if (back()) history.pushState({ lc: 1 }, ''); }); }
