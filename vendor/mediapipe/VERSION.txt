@@ -1,0 +1,4 @@
+MediaPipe Tasks Vision 0.10.22-rc.20250304
+Face Landmarker float16 v1
+Hand Landmarker float16 v1
+https://github.com/google-ai-edge/mediapipe
