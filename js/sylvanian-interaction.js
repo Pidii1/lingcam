@@ -38,13 +38,19 @@ export function hitFan(point, items, aspect) {
 }
 export class DwellSelection {
   constructor(duration = 850) { this.duration = duration; this.reset(); }
-  reset() { this.target = null; this.start = 0; this.last = 0; this.locked = null; }
+  reset() { this.target = null; this.start = 0; this.last = 0; this.locked = null; this.missingSince=null; }
   update(target, time) {
-    if (target == null) { this.target=null;this.locked=null;this.start=time;this.last=time;return { progress:0, fired:null }; }
+    // Bridge a brief missed detection without crediting an absent hand toward selection.
+    if (target == null && this.target != null && time-this.last < 450) {
+      this.missingSince ??= time;
+      return {progress:clamp((this.last-this.start)/this.duration,0,1),fired:null};
+    }
+    if (target == null) { this.target=null;this.locked=null;this.missingSince=null;this.start=time;this.last=time;return { progress:0, fired:null }; }
     if(target!==this.locked)this.locked=null;
     if (target === this.locked) { this.last=time;return {progress:1,fired:null}; }
-    if (target !== this.target || time - this.last > 260) { this.target=target;this.start=time; }
-    this.last=time;
+    if (target !== this.target || time - this.last > 1000) { this.target=target;this.start=time; }
+    if(this.missingSince!=null&&target===this.target)this.start+=time-this.missingSince;
+    this.missingSince=null; this.last=time;
     const progress=clamp((time-this.start)/this.duration,0,1);
     if(progress===1) { this.locked=target;return {progress,fired:target}; }
     return {progress,fired:null};

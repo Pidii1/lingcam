@@ -1,6 +1,6 @@
 // Lingcam offline cache
-const V = 'lingcam-1.3.2-camera-1';
-const FILES = ['./', 'index.html', 'css/app.css', 'css/sylvanian.css', 'js/sylvanian.js', 'js/sylvanian-opening.js', 'js/sylvanian-math.js', 'js/sylvanian-interaction.js', 'js/sylvanian-packs.js', 'js/tracking-runtime.js', 'js/tracking-results.js', 'js/camera-session.js', 'js/app.js', 'js/data.js', 'js/render.js', 'js/store.js', 'js/native.js', 'vendor/gifenc.esm.js', 'manifest.webmanifest', 'img/icon-192.png', 'img/icon-512.png', 'img/sylvanian/fairy-pack.webp',
+const V = 'lingcam-1.3.3-gestures-1';
+const FILES = ['./', 'index.html', 'css/app.css', 'css/sylvanian.css', 'js/sylvanian.js', 'js/sylvanian-opening.js', 'js/sylvanian-math.js', 'js/sylvanian-interaction.js', 'js/sylvanian-packs.js', 'js/tracking-runtime.js', 'js/tracking-client.js', 'js/tracking-worker.js', 'js/tracking-results.js', 'js/camera-session.js', 'js/app.js', 'js/data.js', 'js/render.js', 'js/store.js', 'js/native.js', 'vendor/gifenc.esm.js', 'manifest.webmanifest', 'img/icon-192.png', 'img/icon-512.png', 'img/sylvanian/fairy-pack.webp',
   'fonts/fredoka-latin-600-normal.woff2', 'fonts/fredoka-latin-700-normal.woff2', 'fonts/caveat-latin-700-normal.woff2', 'fonts/dm-sans-latin-400-normal.woff2', 'fonts/dm-sans-latin-700-normal.woff2', 'fonts/special-elite-latin-400-normal.woff2', 'fonts/playfair-display-latin-700-italic.woff2'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

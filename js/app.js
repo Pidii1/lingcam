@@ -6,7 +6,7 @@ import { Strips, Settings, MyStickers } from './store.js';
 import { SylvanianFilter } from './sylvanian.js';
 import * as N from './native.js';
 
-export const VERSION = '1.3.2';
+export const VERSION = '1.3.3';
 const cameraSession = new CameraSession(navigator.mediaDevices);
 let cameraRequest = 0, cameraSuspended = false;
 const $ = (s, r = document) => r.querySelector(s);
@@ -281,6 +281,9 @@ async function startCamera() {
     const st = await cameraSession.start($('#vid'), S.facing);
     if (!st || request !== cameraRequest || tok !== S.tok) return;
     S.stream = st;
+    st.getVideoTracks().forEach(track=>track.addEventListener('ended',()=>{
+      if(S.stream===st&&!document.hidden){stopCamera();camError('The camera disconnected. Reconnect it and tap Try again.');}
+    },{once:true}));
   } catch (e) {
     if (request !== cameraRequest || tok !== S.tok) return;
     const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');

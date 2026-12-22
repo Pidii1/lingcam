@@ -1,7 +1,7 @@
 import { openingFrame, drawUnboxing } from './sylvanian-opening.js';
 import { PACKS } from './sylvanian-packs.js';
 import { clamp, cropRect, viewPoint, isPinched, chooseCharacter } from './sylvanian-math.js';
-import { pointing, openPalm, palmPoint, fanLayout, hitFan, DwellSelection } from './sylvanian-interaction.js';
+import { pointing, openPalm, palmPoint, fanLayout, hitFan, DwellSelection, fingerExtended } from './sylvanian-interaction.js';
 
 const imageCache = new Map();
 function image(src) {
@@ -63,7 +63,7 @@ export class SylvanianFilter {
     this.el('choose').onclick = () => this.chooseMode();
     this.el('open').onclick = () => this.state === 'error' ? this.loadPack() : this.state === 'bag' ? this.openBag() : this.chooseMode();
     this.el('adjust').onclick = () => this.adjust();
-    this.el('looks').onclick = () => { this.controls.closest('.cam')?.classList.toggle('sy-show-looks'); this.changed(); };
+    this.el('looks').onclick = () => this.controls.closest('.cam')?.querySelector('.fl-row')?.scrollIntoView({block:'nearest',behavior:'smooth'});
     this.el('retry').onclick = () => this.startTracking();
     this.el('off').onclick = () => this.setEnabled(false);
     this.el('record').onclick = () => this.recording ? this.stopRecording() : this.record();
@@ -147,7 +147,7 @@ export class SylvanianFilter {
   }
   async loadPack() {
     const token=++this.token,pack=this.pack;
-    this.state='loading';this.character=null;this.bag=this.packImages.get(pack.id)||null;this.pinches=[];this.tear=0;
+    this.state='loading';this.character=null;this.bag=this.packImages.get(pack.id)||null;this.pinches=[];this.tear=0;this.palmLocation=null;
     this.el('open').hidden=false;this.el('open').disabled=true;this.el('open').textContent='Loading…';this.status('Getting your pack ready…');
     try{
       const [bag,characters]=await Promise.all([image(pack.bag),Promise.all(pack.characters.map(async c=>({...c,image:await image(c.src)})))]);
@@ -175,7 +175,7 @@ export class SylvanianFilter {
     const session = this.trackingSession;
     this.trackingFailed = false; this.el('retry').hidden = true; this.hint();
     try {
-      const { createTracker } = await import('./tracking-runtime.js');
+      const { createTracker } = await import('./tracking-client.js');
       const tracker = await createTracker();
       if (this.disposed || session !== this.trackingSession) { tracker.close(); return; }
       this.tracker = tracker; this.trackingReady = true; this.trackErrors = 0; this.hint();
@@ -223,8 +223,8 @@ export class SylvanianFilter {
     this.lastGesture=now;
     if(this.dialogEl?.open){this.dwell.reset();this.cursor=null;return;}
     if(this.state==='choosing'){
-      const h=hands.find(pointing),tip=h?this.point(h[8]):null;
-      this.cursor=tip;this.lastHand=tip?performance.now():0;
+      const h=hands.find(pointing)||hands.find(h=>fingerExtended(h,8,6)),tip=h?this.point(h[8]):null;
+      if(tip){this.cursor=tip;this.lastHand=now;}
       let target=null;
       if(tip){
         if(tip.x>.89&&tip.x<=1&&tip.y>.32&&tip.y<.58&&(this.page+1)*this.pageSize<PACKS.length)target='next';
@@ -240,30 +240,43 @@ export class SylvanianFilter {
       }
       return;
     }
-    if(!['bag','revealing','revealed'].includes(this.state))return;
-    const palm=hands.find(openPalm);
+    if(!['bag','opening','revealing','revealed'].includes(this.state))return;
+    const palms=hands.filter(openPalm);
+    let palm;
+    if(this.palmLocation){
+      const distance=h=>{const p=this.point(palmPoint(h));return Math.hypot((p.x-this.palmLocation.x)*this.aspect,p.y-this.palmLocation.y);};
+      palm=palms.sort((a,b)=>distance(a)-distance(b)).find(h=>distance(h)<.40);
+      // Reacquire a relocated supporting palm after loss; keep short occlusions stable.
+      if(!palm&&now-(this.lastPalm||0)>1800)palm=palms.filter(h=>this.point(palmPoint(h)).y>.45).sort((a,b)=>this.point(palmPoint(b)).y-this.point(palmPoint(a)).y)[0];
+    }else palm=palms.sort((a,b)=>this.point(palmPoint(b)).y-this.point(palmPoint(a)).y)[0];
     if(palm&&!this.pinches?.length&&!this.dragStart){
-      const p=this.point(palmPoint(palm));this.lastPalm=performance.now();
-      const target={x:clamp(p.x,.18,.82),y:clamp(p.y-this.bagHeight()*.42,.26,.72)};
+      const p=this.point(palmPoint(palm));this.lastPalm=now;
+      this.palmLocation={x:p.x,y:p.y};
+      const target={x:clamp(p.x,.10,.90),y:clamp(p.y-this.bagHeight()*.48,.12,.82)};
       this.anchor.x+=(target.x-this.anchor.x)*.4;this.anchor.y+=(target.y-this.anchor.y)*.4;
     }
     if(this.state!=='bag')return;
     const pos=this.anchor,h=this.bagHeight(),width=h*(this.bag.naturalWidth/this.bag.naturalHeight)/this.aspect;
-    const active=hands.filter(isPinched).map(hand=>this.point({x:(hand[4].x+hand[8].x)/2,y:(hand[4].y+hand[8].y)/2}));
+    // The lower open hand supports the pack. The other hand can pinch OR lift its lid.
+    const active=hands.filter(hand=>hand!==palm).map(hand=>({
+      ...this.point(isPinched(hand)?{x:(hand[4].x+hand[8].x)/2,y:(hand[4].y+hand[8].y)/2}:palmPoint(hand)),
+      pinched:isPinched(hand)
+    }));
     if(!this.pinches?.length){
-      const near=active.find(p=>Math.abs(p.x-pos.x)<width*.65+.025&&Math.abs(p.y-(pos.y-h*.34))<h*.2);
-      if(near){this.pinches=[{...near,time:now,last:now,initial:this.tear}];this.status(this.boxPack?'Lift the top to open the box.':'Keep pinching and pull across to tear the pack.');}
+      const near=active.find(p=>Math.abs(p.x-pos.x)<width*.85+.04&&Math.abs(p.y-(pos.y-h*.42))<h*.30);
+      if(near){this.pinches=[{...near,time:now,last:now,initial:this.tear}];this.status(this.boxPack?'Lift your other hand to open the lid.':'Pull across or lift your hand to tear the top.');}
     }else{
       const start=this.pinches[0];
       const next=active.reduce((best,p)=>!best||Math.hypot(p.x-start.x,p.y-start.y)<Math.hypot(best.x-start.x,best.y-start.y)?p:best,null);
-      if(!next||now-start.time>4000){
-        const complete=this.tear>=1;this.pinches=[];
-        if(complete)this.openBag();else this.hint();return;
-      }
-      this.tear=Math.max(this.tear,clamp(start.initial+(this.boxPack?(start.y-next.y)/(h*.20):(next.x-start.x)/(width*.85)),0,1));
-      if(now-start.time>180&&this.tear>=1){this.pinches=[];this.openBag();}
+      if(!next){if(now-start.last>650){this.pinches=[];this.hint();}return;}
+      if(now-start.time>4000){this.pinches=[];return;}
+      start.last=now;
+      const lift=(start.y-next.y)/(h*.25),pull=Math.abs(next.x-start.x)/(width*.65);
+      this.tear=Math.max(this.tear,clamp(start.initial+(this.boxPack?lift:Math.max(lift,pull)),0,1));
+      if(now-start.time>=100&&this.tear>=1){this.pinches=[];this.openBag();}
     }
   }
+
   advance(now) {
     if(this.state==='selecting'&&now-this.selectedAt>650){
       this.state='bag';this.el('open').disabled=false;this.scene('.sy-gesture-pack').hidden=false;this.hint();
@@ -274,8 +287,8 @@ export class SylvanianFilter {
     if(this.state==='revealing'&&now-this.openedAt>4200){
       this.state='revealed';this.status('Your little surprise! Open your palm to hold it, or choose another pack.');
     }
-    if(this.state==='choosing'&&this.lastHand&&now-this.lastHand>350){this.cursor=null;this.hoverIndex=null;this.progress=0;this.dwell.reset();this.lastHand=0;}
-    if(this.state==='bag'&&this.pinches?.length&&now-this.lastGesture>450){this.pinches=[];this.hint();}
+    if(this.state==='choosing'&&this.lastHand&&now-this.lastHand>1000){this.cursor=null;this.hoverIndex=null;this.progress=0;this.dwell.reset();this.lastHand=0;}
+    if(this.state==='bag'&&this.pinches?.length&&now-this.lastGesture>1000){this.pinches=[];this.hint();}
   }
   loop(now = performance.now()) {
     if(this.disposed||!this.config.enabled)return;
@@ -311,25 +324,18 @@ export class SylvanianFilter {
     const frame=openingFrame(elapsed,this.boxPack,this.openingInitial||0);
     if(!frame.done){this.drawPackage(ctx,w,h,frame.progress,frame.release);return;}
     if(!this.character)return;
-    if(elapsed<4200||now-(this.lastPalm||0)<1500){
-      const anchor=now-(this.lastPalm||0)<1500?this.anchor:(this.revealAnchor||this.anchor);
-      const appear=1,size=this.bagHeight()*h*.32*this.config.size;
-      const lift=this.bagHeight()*h*.27+(this.reducedMotion?0:Math.sin(now/550)*h*.004);
-      ctx.save();ctx.globalAlpha=appear;
-      const glow=ctx.createRadialGradient(anchor.x*w,anchor.y*h+lift,0,anchor.x*w,anchor.y*h+lift,size*.9);glow.addColorStop(0,'rgba(255,239,185,.65)');glow.addColorStop(1,'rgba(255,239,185,0)');ctx.fillStyle=glow;ctx.fillRect(anchor.x*w-size,anchor.y*h+lift-size,size*2,size*2);
-      ctx.shadowColor='#fff0ae';ctx.shadowBlur=size*.16;
-      this.sprite(ctx,this.character.image,anchor.x*w,anchor.y*h+lift,size*(.6+.4*appear),0,appear);ctx.restore();
-      if(!this.reducedMotion&&elapsed<3500)this.sparkles(ctx,w,h,anchor,elapsed);
-      return;
-    }
-    const f=this.face,count=this.config.count,base=Math.min(h*.26,w*.23)*this.config.size,phase=this.reducedMotion?0:now/2100;
-    const orbit=Array.from({length:count},(_,i)=>({theta:phase+Math.PI*2*i/count})).sort((a,b)=>Math.sin(a.theta)-Math.sin(b.theta));
-    for(const {theta} of orbit){
-      const size=base*(.9+Math.sin(theta)*.08),mx=Math.min(.45,size*this.character.image.naturalWidth/this.character.image.naturalHeight/w*.6),my=Math.min(.45,size/h*.6);
-      const x=clamp(f.x+Math.cos(theta)*Math.min(.35,f.w*.72+.08),mx,1-mx)*w,y=clamp(f.y-f.h*.4+Math.sin(theta)*.095+this.config.height,my,1-my)*h;
-      this.sprite(ctx,this.character.image,x,y,size,f.angle*.35+(this.reducedMotion?0:Math.sin(theta)*.09));
-    }
+    const settledAt=(1-(this.openingInitial||0))*(this.boxPack?620:850)+(this.boxPack?360:120)+1800;
+    const blend=clamp((elapsed-settledAt)/400,0,1);
+    const anchor=this.anchor,size=this.bagHeight()*h*(.32+.30*blend)*this.config.size;
+    const palm=this.palmLocation||{x:anchor.x,y:anchor.y+this.bagHeight()*.48};
+    const x=palm.x*w,y=(anchor.y*h+this.bagHeight()*h*.27)*(1-blend)+(palm.y*h-size*.48)*blend;
+    ctx.save();
+    const glow=ctx.createRadialGradient(x,y,0,x,y,size*.8);glow.addColorStop(0,'rgba(255,239,185,.5)');glow.addColorStop(1,'rgba(255,239,185,0)');ctx.fillStyle=glow;ctx.fillRect(x-size,y-size,size*2,size*2);
+    ctx.shadowColor='#fff0ae';ctx.shadowBlur=size*.12;
+    this.sprite(ctx,this.character.image,x,y,size,0,1);ctx.restore();
+    if(!this.reducedMotion&&elapsed<3500)this.sparkles(ctx,w,h,anchor,elapsed);
   }
+
   drawFan(ctx,w,h){
     const shade=ctx.createLinearGradient(0,h*.55,0,h);shade.addColorStop(0,'rgba(0,0,0,0)');shade.addColorStop(1,'rgba(0,0,0,.25)');ctx.fillStyle=shade;ctx.fillRect(0,h*.55,w,h*.45);
     const selected=this.hoverIndex??this.pointerHover,items=this.layout();
@@ -348,7 +354,7 @@ export class SylvanianFilter {
     }
   }
   drawPackage(ctx,w,h,progress,release){
-    const anchor=this.state==='bag'?this.anchor:(this.revealAnchor||this.anchor);
+    const anchor=this.anchor;
     drawUnboxing(ctx,{pack:this.bag,figure:this.character?.image,box:this.boxPack,x:anchor.x*w,y:anchor.y*h,height:this.bagHeight()*h,progress,release,size:this.config.size,reducedMotion:this.reducedMotion});
   }
   sparkles(ctx,w,h,anchor,elapsed){
@@ -371,9 +377,9 @@ export class SylvanianFilter {
   adjust() {
     const body = this.dialog('Make it yours');
     body.innerHTML = `<label>Figure size <output data-out="size"></output><input aria-label="Figure size" type="range" data-key="size" min="0.6" max="1.5" step="0.05"></label>
-      <label>Floating figures <output data-out="count"></output><input aria-label="Floating figures" type="range" data-key="count" min="1" max="5" step="1"></label>
-      <label>Height <output data-out="height"></output><input aria-label="Figure height" type="range" data-key="height" min="-0.25" max="0.25" step="0.01"></label>
-      <p class="sy-intro">Point and hold to choose a pack. Open your palm to hold it, then pinch its top and pull. Tap or drag works too.</p><p class="sy-credit">Sylvanian Families © EPOCH</p>`;
+      
+      
+      <p class="sy-intro">Point and hold to choose a pack. Open your palm to hold it, then lift or pull the top with your other hand. Tap or drag works too.</p><p class="sy-credit">Sylvanian Families © EPOCH</p>`;
     body.querySelectorAll('input').forEach(input => {
       const key = input.dataset.key; input.value = this.config[key];
       const update = () => { this.config[key] = Number(input.value); body.querySelector(`[data-out="${key}"]`).value = key === 'size' ? `${Math.round(this.config[key] * 100)}%` : key === 'height' ? Math.round(-this.config[key] * 100) : this.config[key]; this.changed(); };
