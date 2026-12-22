@@ -7,5 +7,5 @@
     "Improved camera switching and readiness checks."
   ],
   "android": "Lingcam-1_3_3.apk",
-  "windows": "https://github.com/Pidii1/lingcam/releases/latest/download/Lingcam-1_3_3.apk"
+  "windows": "Lingcam-Setup.msi"
 }
