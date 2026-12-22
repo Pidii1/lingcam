@@ -6,6 +6,6 @@
     "Hold the pack and figure on your palm; lift or pull the top with your other hand.",
     "Improved camera switching and readiness checks."
   ],
-  "android": "Lingcam-1_3_3.apk",
-  "windows": "Lingcam-Setup.msi"
+  "android": "https://github.com/Pidii1/lingcam/releases/latest/download/Lingcam-1_3_3.apk",
+  "windows": "https://github.com/Pidii1/lingcam/releases/latest/download/Lingcam-Setup.msi"
 }
